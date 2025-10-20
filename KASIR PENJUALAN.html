@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kasir Toko</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f8fafc; color: #1e293b; }
+  .card { background: white; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); padding: 1rem; }
+  .btn { padding: 0.5rem 1rem; border-radius: 8px; font-weight: 600; cursor: pointer; }
+  .btn-primary { background: #0ea5e9; color: white; }
+  .btn-primary:hover { background: #0284c7; }
+  .btn-secondary { background: #f1f5f9; }
+  .btn-danger { background: #ef4444; color: white; }
+  .hidden { display: none; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
+  .modal-content { background: white; padding: 2rem; border-radius: 12px; width: 90%; max-width: 400px; }
+</style>
+</head>
+<body>
+<header class="bg-sky-500 text-white p-4 shadow-md">
+  <h1 class="text-xl font-bold">Kasir Toko</h1>
+</header>
+
+<main class="max-w-4xl mx-auto p-4">
+  <div class="flex gap-2 mb-4">
+    <button class="tab btn-secondary active" onclick="switchTab('kasir')">🛒 Kasir</button>
+    <button class="tab btn-secondary" onclick="switchTab('produk')">📦 Produk</button>
+    <button class="tab btn-secondary" onclick="switchTab('riwayat')">📜 Riwayat</button>
+  </div>
+
+  <!-- Kasir -->
+  <div id="tab-kasir">
+    <input id="searchInput" class="border p-2 w-full mb-2 rounded" placeholder="Cari produk..." onkeyup="renderProducts()">
+    <div class="flex flex-wrap gap-2 mb-2">
+      <button class="category-btn btn-secondary active" onclick="filterCategory('Semua')">Semua</button>
+      <button class="category-btn btn-secondary" onclick="filterCategory('Makanan')">Makanan</button>
+      <button class="category-btn btn-secondary" onclick="filterCategory('Minuman')">Minuman</button>
+      <button class="category-btn btn-secondary" onclick="filterCategory('Lainnya')">Lainnya</button>
+    </div>
+    <div id="productGrid" class="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4"></div>
+    <div class="card">
+      <h2 class="font-bold text-lg mb-2">Keranjang</h2>
+      <div id="cartItems" class="max-h-60 overflow-y-auto mb-2 text-sm text-slate-600"></div>
+      <div class="flex justify-between font-bold mb-2">
+        <span>Total:</span><span id="cartTotal">Rp 0</span>
+      </div>
+      <button onclick="openPaymentModal()" class="btn btn-primary w-full">Checkout</button>
+    </div>
+  </div>
+
+  <!-- Produk -->
+  <div id="tab-produk" class="hidden">
+    <div class="flex justify-between mb-2">
+      <h2 class="font-bold text-lg">Produk</h2>
+      <button onclick="addProduct()" class="btn btn-primary">+ Tambah Produk</button>
+    </div>
+    <div id="productList"></div>
+  </div>
+
+  <!-- Riwayat -->
+  <div id="tab-riwayat" class="hidden">
+    <h2 class="font-bold text-lg mb-2">Riwayat Transaksi</h2>
+    <div id="transactionList"></div>
+  </div>
+</main>
+
+<!-- Modal Pembayaran -->
+<div id="paymentModal" class="modal hidden">
+  <div class="modal-content">
+    <h2 class="text-lg font-bold mb-3">Pembayaran</h2>
+    <div class="mb-2">Total: <span id="paymentTotal" class="font-bold"></span></div>
+    <div class="mb-2"><label>Uang Bayar:</label><input id="uangBayar" type="number" class="border w-full p-1 rounded" oninput="hitungKembalian()"></div>
+    <div class="mb-2">Kembalian: <span id="kembalian" class="font-bold text-green-600">Rp 0</span></div>
+    <div class="flex gap-2">
+      <button onclick="prosesPembayaran()" class="btn btn-primary w-full">Simpan Transaksi</button>
+      <button onclick="closePaymentModal()" class="btn btn-secondary w-full">Batal</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Edit Transaksi -->
+<div id="editTransaksiModal" class="modal hidden">
+  <div class="modal-content">
+    <h2 class="text-lg font-bold mb-3">Edit Transaksi</h2>
+    <div id="editTransaksiItems" class="mb-3"></div>
+    <div class="flex gap-2">
+      <button onclick="updateTransaction()" class="btn btn-primary w-full">Update</button>
+      <button onclick="closeEditModal()" class="btn btn-secondary w-full">Batal</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEYS = { PRODUCTS:'kasir_products', TRANSACTIONS:'kasir_transactions' };
+let products=[], cart=[], transactions=[], activeCategory='Semua', totalBayar=0, editingTransaction=null;
+
+function init(){
+  products = JSON.parse(localStorage.getItem(STORAGE_KEYS.PRODUCTS)) || [
+    {id:'1',name:'Nasi Goreng',price:15000,category:'Makanan',stock:20},
+    {id:'2',name:'Teh Manis',price:5000,category:'Minuman',stock:50},
+    {id:'3',name:'Kopi',price:8000,category:'Minuman',stock:30}
+  ];
+  transactions = JSON.parse(localStorage.getItem(STORAGE_KEYS.TRANSACTIONS)) || [];
+  renderProducts(); renderCart(); renderProductList(); renderTransactions();
+}
+function saveData(){
+  localStorage.setItem(STORAGE_KEYS.PRODUCTS,JSON.stringify(products));
+  localStorage.setItem(STORAGE_KEYS.TRANSACTIONS,JSON.stringify(transactions));
+}
+function switchTab(tab){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  event.target.classList.add('active');
+  ['kasir','produk','riwayat'].forEach(id=>document.getElementById('tab-'+id).classList.add('hidden'));
+  document.getElementById('tab-'+tab).classList.remove('hidden');
+  if(tab==='riwayat') renderTransactions();
+}
+
+function filterCategory(cat){
+  activeCategory=cat;
+  document.querySelectorAll('.category-btn').forEach(b=>b.classList.remove('active'));
+  event.target.classList.add('active');
+  renderProducts();
+}
+
+function renderProducts(){
+  const grid=document.getElementById('productGrid');
+  const search=document.getElementById('searchInput').value.toLowerCase();
+  const filtered=products.filter(p=>(activeCategory==='Semua'||p.category===activeCategory)&&p.name.toLowerCase().includes(search));
+  grid.innerHTML=filtered.map(p=>`
+    <div class='card cursor-pointer' onclick="addToCart('${p.id}')">
+      <div class='font-semibold'>${p.name}</div>
+      <div class='text-sm text-slate-500'>Stok: ${p.stock}</div>
+      <div class='flex justify-between items-center mt-1'>
+        <span class='font-bold text-sky-600'>Rp ${p.price.toLocaleString('id-ID')}</span>
+        <button class='btn btn-primary text-sm' onclick="event.stopPropagation();addToCart('${p.id}')">+ Tambah</button>
+      </div>
+    </div>`).join('');
+}
+
+function addToCart(id){
+  const p = products.find(p=>p.id===id);
+  if(!p || p.stock <= 0){ alert('Stok habis'); return; }
+
+  const c = cart.find(i=>i.id===id);
+  if(c){
+    if(c.quantity < p.stock) c.quantity++;
+    else alert('Stok tidak cukup');
+  } else {
+    cart.push({id:p.id, name:p.name, price:p.price, quantity:1});
+  }
+  renderCart();
+}
+
+function renderCart(){
+  const div=document.getElementById('cartItems');
+  if(cart.length===0){
+    div.innerHTML='<p class="text-center text-slate-400 p-2">Keranjang kosong</p>';
+    document.getElementById('cartTotal').textContent='Rp 0';
+    totalBayar=0;
+    return;
+  }
+  div.innerHTML=cart.map(i=>`
+    <div class='flex justify-between border-b py-1'>
+      <div>${i.name} x${i.quantity}</div>
+      <div><button class='text-red-500' onclick="removeCart('${i.id}')">×</button></div>
+    </div>`).join('');
+  const total=cart.reduce((s,i)=>s+i.price*i.quantity,0);
+  document.getElementById('cartTotal').textContent='Rp '+total.toLocaleString('id-ID');
+  totalBayar=total;
+}
+
+function removeCart(id){
+  cart=cart.filter(i=>i.id!==id);
+  renderCart();
+}
+
+// Modal Pembayaran
+function openPaymentModal(){
+  if(cart.length===0) return alert('Keranjang kosong');
+  document.getElementById('paymentTotal').textContent='Rp '+totalBayar.toLocaleString('id-ID');
+  document.getElementById('uangBayar').value='';
+  document.getElementById('kembalian').textContent='Rp 0';
+  document.getElementById('paymentModal').classList.remove('hidden');
+}
+function closePaymentModal(){ document.getElementById('paymentModal').classList.add('hidden'); }
+function hitungKembalian(){
+  const bayar=parseInt(document.getElementById('uangBayar').value)||0;
+  const kembali=bayar-totalBayar;
+  document.getElementById('kembalian').textContent='Rp '+(kembali>0?kembali.toLocaleString('id-ID'):'0');
+}
+
+function prosesPembayaran(){
+  const bayar=parseInt(document.getElementById('uangBayar').value)||0;
+  if(bayar<totalBayar) return alert('Uang tidak cukup!');
+  const transaksi={id:Date.now().toString(), date:new Date().toISOString(), items:cart.map(i=>({...i})), total:totalBayar};
+  
+  products = products.map(p=>{
+    const c = cart.find(i=>i.id===p.id);
+    if(c) p.stock -= c.quantity;
+    return p;
+  });
+
+  transactions.unshift(transaksi);
+  saveData(); cart=[]; renderCart(); renderProducts(); renderTransactions();
+  closePaymentModal(); alert('Transaksi tersimpan!');
+}
+
+// Produk
+function renderProductList(){
+  const div=document.getElementById('productList');
+  div.innerHTML=products.map(p=>`
+    <div class='flex justify-between border-b py-1 text-sm'>
+      <div>${p.name} (${p.category})</div>
+      <div>
+        Rp ${p.price.toLocaleString('id-ID')} | Stok ${p.stock}
+        <button class='text-blue-600 ml-2' onclick="editProduct('${p.id}')">Edit</button>
+        <button class='text-red-600 ml-1' onclick="deleteProduct('${p.id}')">Hapus</button>
+      </div>
+    </div>`).join('');
+}
+function addProduct(){
+  const name = prompt('Nama produk:'); if(!name) return;
+  const price = parseInt(prompt('Harga:'))||0;
+  const stock = parseInt(prompt('Stok:'))||0;
+  const category = prompt('Kategori (Makanan/Minuman/Lainnya):') || 'Lainnya';
+  const id = Date.now().toString();
+  products.push({id,name,price,stock,category});
+  saveData(); renderProducts(); renderProductList();
+}
+function editProduct(id){
+  const p = products.find(p=>p.id===id); if(!p) return;
+  const name = prompt('Nama produk:', p.name) || p.name;
+  const price = parseInt(prompt('Harga:', p.price))||p.price;
+  const stock = parseInt(prompt('Stok:', p.stock))||p.stock;
+  const category = prompt('Kategori:', p.category) || p.category;
+  Object.assign(p, {name,price,stock,category});
+  saveData(); renderProducts(); renderProductList();
+}
+function deleteProduct(id){
+  if(!confirm('Hapus produk ini?')) return;
+  products = products.filter(p=>p.id!==id);
+  saveData(); renderProducts(); renderProductList();
+}
+
+// Riwayat
+function renderTransactions(){
+  const div=document.getElementById('transactionList');
+  if(transactions.length===0){div.innerHTML='<p class="text-center text-slate-400 p-2">Belum ada transaksi</p>';return;}
+  div.innerHTML=transactions.map(t=>`
+    <div class='card mb-2'>
+      <div class='flex justify-between'>
+        <div>
+          <div class='font-semibold'>Transaksi #${t.id.slice(0,8)}</div>
+          <div class='text-sm text-slate-500'>${new Date(t.date).toLocaleString('id-ID')}</div>
+        </div>
+        <div class='font-bold text-sky-600'>Rp ${t.total.toLocaleString('id-ID')}</div>
+      </div>
+      <div class='text-sm mt-1 mb-2 bg-slate-50 p-2 rounded'>
+        ${t.items.map(i=>`${i.name} x${i.quantity}`).join(', ')}
+      </div>
+      <div class='flex gap-2'>
+        <button class='btn btn-primary text-sm' onclick='printReceipt(${JSON.stringify(t)})'>🖨️ Print</button>
+        <button class='btn btn-secondary text-sm' onclick='openEditModal("${t.id}")'>📝 Edit</button>
+        <button class='btn btn-danger text-sm' onclick='deleteTransaction("${t.id}")'>🗑️ Hapus</button>
+      </div>
+    </div>`).join('');
+}
+
+function deleteTransaction(id){
+  if(!confirm('Hapus transaksi ini?')) return;
+  const t = transactions.find(x=>x.id===id); if(!t) return;
+  t.items.forEach(i=>{
+    const p = products.find(p=>p.id===i.id);
+    if(p) p.stock += i.quantity;
+  });
+  transactions = transactions.filter(x=>x.id!==id);
+  saveData(); renderTransactions(); renderProducts();
+  alert('Transaksi dihapus & stok dikembalikan');
+}
+
+// === Edit Transaksi Modal ===
+function openEditModal(id){
+  const t = transactions.find(x=>x.id===id); if(!t) return;
+  editingTransaction = t;
+  const div = document.getElementById('editTransaksiItems');
+  div.innerHTML = t.items.map(i=>`
+    <div class="flex justify-between items-center mb-2">
+      <span>${i.name}</span>
+      <input type="number" min="1" value="${i.quantity}" class="border rounded w-20 p-1" onchange="updateItemQty('${i.id}', this.value)">
+    </div>`).join('');
+  document.getElementById('editTransaksiModal').classList.remove('hidden');
+}
+function closeEditModal(){
+  document.getElementById('editTransaksiModal').classList.add('hidden');
+  editingTransaction=null;
+}
+function updateItemQty(id, qty){
+  const item = editingTransaction.items.find(i=>i.id===id);
+  if(item) item.quantity = parseInt(qty)||1;
+}
+function updateTransaction(){
+  if(!editingTransaction) return;
+
+  // Ambil transaksi lama berdasarkan ID
+  const oldTransaction = transactions.find(t => t.id === editingTransaction.id);
+  if(!oldTransaction) return;
+
+  // === 1. Kembalikan stok dari transaksi lama ===
+  oldTransaction.items.forEach(i => {
+    const p = products.find(p => p.id === i.id);
+    if(p) p.stock += i.quantity;
+  });
+
+  // === 2. Bersihkan item yang quantity-nya 0 ===
+  editingTransaction.items = editingTransaction.items.filter(i => i.quantity > 0);
+
+  // === 3. Kurangi stok sesuai transaksi yang sudah diperbarui ===
+  editingTransaction.items.forEach(i => {
+    const p = products.find(p => p.id === i.id);
+    if(p) p.stock -= i.quantity;
+  });
+
+  // === 4. Update total dan tanggal transaksi ===
+  editingTransaction.total = editingTransaction.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  editingTransaction.date = new Date().toISOString();
+
+  // === 5. Simpan kembali ke array transaksi ===
+  const index = transactions.findIndex(t => t.id === editingTransaction.id);
+  if(index !== -1) transactions[index] = editingTransaction;
+
+  // === 6. Simpan ke localStorage & render ulang ===
+  saveData();
+  renderTransactions();
+  renderProducts();
+  closeEditModal();
+
+  alert('Transaksi berhasil diperbarui dan stok disesuaikan');
+}
+
+// === Print ===
+function printReceipt(t){
+  const w = window.open('', '_blank');
+  w.document.write(`
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset='utf-8'>
+      <title>Struk</title>
+      <style>
+        body {
+          font-family: monospace;
+          width: 80mm;
+          margin: 0 auto;
+          padding: 10px;
+          border: 2px solid #000; /* ✅ Garis pinggir */
+          border-radius: 6px;
+        }
+        h2 { text-align: center; margin: 0; }
+        hr { border: 1px dashed #000; }
+        .flex { display: flex; justify-content: space-between; }
+        .center { text-align: center; }
+      </style>
+    </head>
+    <body>
+      <h2>Kasir Toko</h2>
+      <div class='center'>${new Date(t.date).toLocaleString('id-ID')}</div>
+      <hr>
+      ${t.items.map(i => `
+        <div class='flex'>
+          <span>${i.name} x${i.quantity}</span>
+          <span>Rp ${(i.price * i.quantity).toLocaleString('id-ID')}</span>
+        </div>`).join('')}
+      <hr>
+      <div class='flex'>
+        <strong>TOTAL</strong>
+        <strong>Rp ${t.total.toLocaleString('id-ID')}</strong>
+      </div>
+      <p class='center'>Terima kasih telah berbelanja!</p>
+
+      <script>
+        // ✅ Tambahkan delay agar render selesai dulu sebelum print
+        window.onload = function() {
+          setTimeout(() => {
+            window.print();
+          }, 1000);
+        };
+      <\/script>
+    </body>
+    </html>
+  `);
+  w.document.close();
+}
+
+init();
+</script>
+</body>
+</html>
